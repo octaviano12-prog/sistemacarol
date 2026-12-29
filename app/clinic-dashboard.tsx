@@ -330,6 +330,35 @@ function CalendarAppointment({ appointment, patientName, slotStart, onOpen }: { 
   return <button type="button" onClick={() => onOpen(appointment)} className={`calendar-event ${appointment.isBackup ? "calendar-backup" : appointmentTone(appointment.status)} ${continuation ? "calendar-continuation" : ""}`}><strong>{continuation ? patientName : `${appointment.scheduledAt.slice(11, 16)} · ${patientName}`}</strong><small>{continuation ? `Ocupado até ${clockFromMinutes(start + appointment.durationMinutes)}` : `${formatDuration(appointment)} · ${appointment.isBackup ? "Encaixe" : appointment.status}`}</small></button>;
 }
 
+function PatientMonthSchedule({ appointments, patients }: { appointments: Appointment[]; patients: Patient[] }) {
+  const [query, setQuery] = useState("");
+  const [patientId, setPatientId] = useState("");
+  const [month, setMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
+  const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR").trim();
+  const matches = patients.filter((patient) => normalize(patient.name).includes(normalize(query)));
+  const patient = matches.find((item) => String(item.id) === patientId);
+  const visits = patient ? appointments.filter((item) => item.patientId === patient.id && item.scheduledAt.slice(0, 7) === month && !["Cancelado", "Faltou"].includes(item.status)) : [];
+  const monthLabel = month ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date(`${month}-01T12:00:00`)) : "";
+  const lines = visits.map((item) => `${dateBR(item.scheduledAt)} às ${item.scheduledAt.slice(11, 16)}`);
+  const phone = patient ? whatsappNumber(patient.phone) : "";
+  const message = `Olá, ${patient?.name}! Tudo bem? Estes são seus horários de ${monthLabel}:\n\n${lines.map((line) => `• ${line}`).join("\n")}\n\nConfira se está tudo certo e me avise se precisar alterar algum horário.`;
+
+  return <details className="premium-card rounded-[24px] border bg-white p-5">
+    <summary className="cursor-pointer text-lg font-semibold text-[#07533f]">Horários do mês por paciente</summary>
+    <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <label className="grid gap-1 text-sm">Buscar paciente pelo nome<Input value={query} onChange={(event) => { setQuery(event.target.value); setPatientId(""); }} placeholder="Digite o nome" /></label>
+      <label className="grid gap-1 text-sm">Paciente<NativeSelect value={patientId} onChange={(event) => setPatientId(event.target.value)} className="w-full"><NativeSelectOption value="">{matches.length ? "Selecione a paciente" : "Nenhuma paciente encontrada"}</NativeSelectOption>{matches.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.name}{item.phone ? ` · ${item.phone}` : ""}</NativeSelectOption>)}</NativeSelect></label>
+      <label className="grid gap-1 text-sm">Mês<Input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label>
+    </div>
+    {patient && month && <div className="mt-4 rounded-xl bg-[#f2f8f5] p-4">
+      <h3 className="font-semibold">{patient.name} · {monthLabel}</h3>
+      {lines.length ? <><ul className="my-3 grid gap-2 text-sm">{lines.map((line, index) => <li key={visits[index].id}>{line}</li>)}</ul>
+        {/^55\d{10,11}$/.test(phone) ? <Button asChild className="bg-[#08684e]"><a href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer"><MessageCircle /> Compartilhar no WhatsApp</a></Button> : <p className="text-sm">Cadastre um telefone válido para compartilhar pelo WhatsApp.</p>}
+      </> : <p className="mt-2 text-sm">Nenhum horário para esta paciente no mês selecionado.</p>}
+    </div>}
+  </details>;
+}
+
 function Agenda({ appointments, patients, confirmationMessage, name, onCreate, onCreateBlock, onEditMessage, onOpen, onStatus, onDelete }: { appointments: Appointment[]; patients: Patient[]; confirmationMessage: string; name: (id: number | null) => string; onCreate: (scheduledAt?: string) => void; onCreateBlock: (scheduledAt?: string) => void; onEditMessage: () => void; onOpen: (appointment: Appointment) => void; onStatus: (id: number, status: string) => void; onDelete: (appointment: Appointment) => void }) {
   const [mode, setMode] = useState<"day" | "week" | "month" | "list">("day");
   const [anchor, setAnchor] = useState(() => new Date());
@@ -349,6 +378,7 @@ function Agenda({ appointments, patients, confirmationMessage, name, onCreate, o
   const openDay = (date: Date) => { setAnchor(date); setMode("day"); };
 
   return <div className="grid gap-6">
+    <PatientMonthSchedule appointments={ordered} patients={patients} />
     <section className="agenda-hero overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064c3a] via-[#08684e] to-[#0c7b5c] p-5 text-white shadow-xl shadow-emerald-950/10 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-4"><span className="grid size-12 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/20"><CalendarDays className="text-[#ecd9a4]" /></span><div><p className="text-sm text-white/60">Agenda inteligente</p><h2 className="font-serif text-2xl font-semibold capitalize">{mode === "month" ? monthPeriod : mode === "list" ? "Todos os agendamentos" : mode === "week" ? weekPeriod : dayPeriod}</h2></div></div><div className="flex flex-wrap gap-2"><Button onClick={onEditMessage} variant="outline" className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"><MessageCircle /> Mensagem do WhatsApp</Button><Button onClick={() => onCreateBlock()} variant="outline" className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"><CalendarDays /> Bloquear horário</Button><Button onClick={() => onCreate()} className="bg-white text-[#07533f] hover:bg-[#f4fbf7]"><Plus /> Novo agendamento</Button></div></div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5"><div className="flex items-center gap-2"><Button size="icon" variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white" onClick={() => move(-1)}><ChevronLeft /></Button><Button variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white" onClick={() => setAnchor(new Date())}>Hoje</Button><Button size="icon" variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white" onClick={() => move(1)}><ChevronRight /></Button></div><div className="flex rounded-xl bg-black/10 p-1"><button onClick={() => setMode("day")} className={`rounded-lg px-3 py-2 text-sm font-medium ${mode === "day" ? "bg-white text-[#07533f] shadow-sm" : "text-white/70"}`}>Dia</button><button onClick={() => setMode("week")} className={`rounded-lg px-3 py-2 text-sm font-medium ${mode === "week" ? "bg-white text-[#07533f] shadow-sm" : "text-white/70"}`}>Semana</button><button onClick={() => setMode("month")} className={`rounded-lg px-3 py-2 text-sm font-medium ${mode === "month" ? "bg-white text-[#07533f] shadow-sm" : "text-white/70"}`}>Mês</button><button onClick={() => setMode("list")} className={`rounded-lg px-3 py-2 text-sm font-medium ${mode === "list" ? "bg-white text-[#07533f] shadow-sm" : "text-white/70"}`}>Lista</button></div></div>
